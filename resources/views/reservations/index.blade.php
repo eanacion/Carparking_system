@@ -194,11 +194,12 @@
                                     Edit
                                 </a>
 
-                                {{-- Cancel reservation – NOTE: POST route, NO @method("DELETE") --}}
+                                {{-- Cancel reservation – uses DELETE method to match route --}}
                                 <form action="{{ route('reservations.cancel', $reservation->id) }}"
                                       method="POST"
                                       style="display:inline-block; margin-left:4px;">
                                     @csrf
+                                    @method('DELETE')
                                     <button type="submit" class="btn btn-danger"
                                             onclick="return confirm('Are you sure you want to cancel this reservation?')">
                                         Cancel

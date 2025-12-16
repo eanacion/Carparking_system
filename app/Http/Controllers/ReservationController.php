@@ -5,17 +5,37 @@ namespace App\Http\Controllers;
 use App\Models\Reservation;
 use App\Models\ParkingSlot;
 use App\Models\SystemParameter;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class ReservationController extends Controller
 {
+    /**
+     * Get or create the "Guest Driver" user and return its ID.
+     * All public reservations will be linked to this user so
+     * the foreign key (user_id) is always valid.
+     */
+    protected function driverUserId(): int
+    {
+        $user = User::firstOrCreate(
+            ['email' => 'guest@parkhub.local'],
+            [
+                'name'     => 'Guest Driver',
+                'password' => bcrypt(Str::random(32)), // dummy password
+            ]
+        );
+
+        return $user->id;
+    }
+
     /**
      * Show reservation creation form.
      */
     public function create()
     {
-        // Only available, non‑VIP slots (assuming scopeAvailable does that)
+        // Only available slots (assuming scopeAvailable does that)
         $slots = ParkingSlot::available()
             ->orderBy('location')
             ->get();
@@ -44,8 +64,8 @@ class ReservationController extends Controller
             'notes'            => 'nullable|string',
         ]);
 
-        // TEMP: while real auth is not implemented, hard‑code a user id (must exist in `users` table)
-        $userId = 1; // 👉 change to Auth::id() later when you have proper login
+        // Use shared "Guest Driver" user
+        $userId = $this->driverUserId();
 
         $slotId      = $validated['parking_slot_id'];
         $date        = $validated['reservation_date']; // Y-m-d
@@ -95,7 +115,7 @@ class ReservationController extends Controller
                 ->withInput();
         }
 
-        // 3b) Enforce max active reservations per user (using our temp $userId)
+        // 3b) Enforce max active reservations per user
         $activeCount = Reservation::where('user_id', $userId)
             ->where('status', '!=', 'cancelled')
             ->count();
@@ -111,15 +131,14 @@ class ReservationController extends Controller
 
         // 4️⃣ Create reservation
         $reservation = Reservation::create([
-            'user_id'          => $userId,
-            'parking_slot_id'  => $slotId,
-            'reservation_date' => $date,
-            // store as time; DB will usually cast to TIME
-            'start_time'       => $startString,
-            'end_time'         => $endString,
-            'status'           => 'confirmed', // or 'pending' if you add approval flow
-            'created_by'       => $userId,
-            'notes'            => $validated['notes'] ?? null,
+            'user_id'         => $userId,
+            'parking_slot_id' => $slotId,
+            'reservation_date'=> $date,
+            'start_time'      => $startString,
+            'end_time'        => $endString,
+            'status'          => 'confirmed', // or 'pending' if you add approval flow
+            'created_by'      => $userId,
+            'notes'           => $validated['notes'] ?? null,
         ]);
 
         // 5️⃣ Redirect to success page with summary in session
@@ -146,11 +165,11 @@ class ReservationController extends Controller
     }
 
     /**
-     * List upcoming and past reservations for the (temporary) user 1.
+     * List upcoming and past reservations for the guest driver.
      */
     public function index()
     {
-        $userId = 1; // 👉 later: Auth::id()
+        $userId = $this->driverUserId();
 
         $today = now()->toDateString();
 
@@ -176,7 +195,7 @@ class ReservationController extends Controller
      */
     public function edit(Reservation $reservation)
     {
-        $userId = 1; // 👉 later: Auth::id()
+        $userId = $this->driverUserId();
 
         if ($reservation->user_id !== $userId) {
             abort(403, 'You are not allowed to edit this reservation.');
@@ -200,7 +219,7 @@ class ReservationController extends Controller
      */
     public function update(Request $request, Reservation $reservation)
     {
-        $userId = 1; // 👉 later: Auth::id()
+        $userId = $this->driverUserId();
 
         if ($reservation->user_id !== $userId) {
             abort(403, 'You are not allowed to update this reservation.');
@@ -266,7 +285,7 @@ class ReservationController extends Controller
      */
     public function cancel(Reservation $reservation)
     {
-        $userId = 1; // 👉 later: Auth::id()
+        $userId = $this->driverUserId();
 
         if ($reservation->user_id !== $userId) {
             abort(403, 'You are not allowed to cancel this reservation.');
@@ -279,7 +298,8 @@ class ReservationController extends Controller
         }
 
         $reservation->update([
-            'status' => 'cancelled',
+            'status'       => 'cancelled',
+            'cancelled_at' => now(),
         ]);
 
         return redirect()
@@ -291,6 +311,10 @@ class ReservationController extends Controller
      * Helper: can this reservation still be edited/cancelled?
      * - Not allowed if already cancelled
      * - Not allowed if current time >= reservation start time
+     *
+     * Handles both:
+     *   - reservation_date = date, start_time = "HH:MM" / "HH:MM:SS"
+     *   - start_time already stored as full datetime string
      */
     protected function canBeModified(Reservation $reservation): bool
     {
@@ -298,10 +322,26 @@ class ReservationController extends Controller
             return false;
         }
 
-        // start_time already has full date+time or at least time; parse safely
-        $reservationStart = Carbon::parse(
-            $reservation->reservation_date . ' ' . $reservation->start_time
-        );
+        // Normalize date
+        $date = $reservation->reservation_date instanceof Carbon
+            ? $reservation->reservation_date->toDateString()
+            : Carbon::parse($reservation->reservation_date)->toDateString();
+
+        $startTime = $reservation->start_time;
+
+        if ($startTime instanceof Carbon) {
+            $reservationStart = $startTime;
+        } else {
+            $startTimeStr = (string) $startTime;
+
+            // If value looks like just a time (HH:MM or HH:MM:SS) → combine with date
+            if (preg_match('/^\d{1,2}:\d{2}(:\d{2})?$/', $startTimeStr)) {
+                $reservationStart = Carbon::parse($date . ' ' . $startTimeStr);
+            } else {
+                // Otherwise assume it's already a full datetime string
+                $reservationStart = Carbon::parse($startTimeStr);
+            }
+        }
 
         return now()->lt($reservationStart);
     }

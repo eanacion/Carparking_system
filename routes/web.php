@@ -8,38 +8,30 @@ use App\Http\Controllers\Auth\AdminAuthController;
 
 /*
 |--------------------------------------------------------------------------
-| Public / Welcome
+| PUBLIC HOME PAGE
 |--------------------------------------------------------------------------
 */
-
 Route::get('/', function () {
     return view('welcome');
 })->name('home');
 
 /*
 |--------------------------------------------------------------------------
-| ADMIN AUTHENTICATION ROUTES
-|--------------------------------------------------------------------------
-| Parking administrator must log in.
-| Normal users do NOT log in.
+| ADMIN AUTH ROUTES
 |--------------------------------------------------------------------------
 */
-
-// Show admin login form
 Route::get('/admin/login', [AdminAuthController::class, 'showLoginForm'])
     ->name('admin.login');
 
-// Handle login submission
 Route::post('/admin/login', [AdminAuthController::class, 'login'])
     ->name('admin.login.submit');
 
-// Handle logout
 Route::post('/admin/logout', [AdminAuthController::class, 'logout'])
     ->name('admin.logout');
 
 /*
 |--------------------------------------------------------------------------
-| USER / DRIVER – Reservations (NO LOGIN REQUIRED)
+| USER / DRIVER — RESERVATIONS (NO LOGIN REQUIRED)
 |--------------------------------------------------------------------------
 */
 
@@ -61,25 +53,31 @@ Route::get('/reservations/{reservation}/edit', [ReservationController::class, 'e
 Route::put('/reservations/{reservation}', [ReservationController::class, 'update'])
     ->name('reservations.update');
 
+/*
+|--------------------------------------------------------------------------
+| FIXED: CANCEL RESERVATION ROUTE
+|--------------------------------------------------------------------------
+| Cancel must use DELETE — NOT POST.
+*/
 Route::delete('/reservations/{reservation}', [ReservationController::class, 'cancel'])
     ->name('reservations.cancel');
 
 /*
 |--------------------------------------------------------------------------
-| ADMIN AREA — SLOTS & SYSTEM PARAMETERS
-|--------------------------------------------------------------------------
-| These routes REQUIRE admin login.
+| ADMIN AREA (REQUIRES ADMIN LOGIN)
 |--------------------------------------------------------------------------
 */
-
 Route::middleware('admin')->group(function () {
 
-    // Admin dashboard
     Route::get('/admin', function () {
         return view('admin.dashboard');
     })->name('admin.dashboard');
 
-    // Parking slots management
+    /*
+    |--------------------------------------------------------------------------
+    | Parking Slots Management
+    |--------------------------------------------------------------------------
+    */
     Route::get('/parking-slots', [ParkingSlotController::class, 'index'])
         ->name('parking-slots.index');
 
@@ -103,15 +101,14 @@ Route::middleware('admin')->group(function () {
         'reservations'
     ])->name('parking-slots.reservations');
 
-    // System parameters
+    /*
+    |--------------------------------------------------------------------------
+    | System Parameters
+    |--------------------------------------------------------------------------
+    */
     Route::get('/system-parameters', [SystemParameterController::class, 'edit'])
         ->name('system-parameters.edit');
 
     Route::put('/system-parameters', [SystemParameterController::class, 'update'])
         ->name('system-parameters.update');
-
-    // Admin logout
-    Route::post('/admin/logout', [AdminAuthController::class, 'logout'])
-        ->name('admin.logout');
-
 });
